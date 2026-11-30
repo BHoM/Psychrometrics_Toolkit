@@ -105,6 +105,11 @@ namespace BH.Engine.Psychrometrics
             public bool WithinApplicabilityLimits;
         }
 
+        private static double PredictedPercentageDissatisfied(double predictedMeanVote)
+        {
+            return 100d - 95d * Math.Exp(-0.03353 * Math.Pow(predictedMeanVote, 4) - 0.2179 * Math.Pow(predictedMeanVote, 2));
+        }
+
         private static MeanVoteResult PredictedMeanVoteFromCelsius(double airTemperatureC, double radiantTemperatureC, double relativeAirSpeed, double relativeHumidity, double metabolicRate, double clothingInsulation)
         {
             const double wattsPerMet = 58.15;
@@ -154,7 +159,7 @@ namespace BH.Engine.Psychrometrics
 
             result.Solved = true;
             result.PredictedMeanVote = pmv;
-            result.PredictedPercentageDissatisfied = 100d - 95d * Math.Exp(-0.03353 * Math.Pow(pmv, 4) - 0.2179 * Math.Pow(pmv, 2));
+            result.PredictedPercentageDissatisfied = PredictedPercentageDissatisfied(pmv);
             result.WithinApplicabilityLimits = airTemperatureC >= 10d && airTemperatureC <= 30d
                 && radiantTemperatureC >= 10d && radiantTemperatureC <= 40d
                 && relativeAirSpeed >= 0d && relativeAirSpeed <= 1d

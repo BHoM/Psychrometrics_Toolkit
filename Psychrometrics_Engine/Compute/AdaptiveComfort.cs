@@ -30,7 +30,8 @@ namespace BH.Engine.Psychrometrics
 {
     public static partial class Compute
     {
-        [Description("Calculates the ASHRAE 55 adaptive comfort temperature and the 80% and 90% acceptability bands from the prevailing mean outdoor temperature and air speed. The upper limit rises as air speed increases from 0.3 m/s to 1.2 m/s.")]
+        [Description("Calculates the ASHRAE 55 adaptive comfort temperature and the 80% and 90% acceptability bands from the prevailing mean outdoor temperature and air speed. \n" +
+            "At and above 0.6 m/s the upper limit rises by the standard's air-speed steps, and only when that limit is above 25 °C.")]
         [Input("prevailingMeanOutdoorTemperature", "Prevailing mean outdoor temperature.", typeof(Temperature))]
         [Input("airSpeed", "Air speed.", typeof(Velocity))]
         [MultiOutput(0, "comfortTemperature", "Adaptive comfort temperature.", typeof(Temperature))]
@@ -47,6 +48,12 @@ namespace BH.Engine.Psychrometrics
             double outdoorC = prevailingMeanOutdoorTemperature.ToDegreeCelsius();
             double comfortC = 0.31 * outdoorC + 17.8;
             double rise = AdaptiveUpperRise(airSpeed);
+            double acceptability80High = comfortC + 3.5;
+            double acceptability90High = comfortC + 2.5;
+            if (acceptability80High > 25d)
+                acceptability80High += rise;
+            if (acceptability90High > 25d)
+                acceptability90High += rise;
             bool withinLimits = outdoorC >= 10d && outdoorC <= 33.5;
             if (!withinLimits)
                 Base.Compute.RecordWarning("Outside the ASHRAE 55 applicability limits. Adaptive comfort is less reliable for these inputs.");
@@ -55,24 +62,22 @@ namespace BH.Engine.Psychrometrics
             {
                 Item1 = comfortC.FromDegreeCelsius(),
                 Item2 = (comfortC - 3.5).FromDegreeCelsius(),
-                Item3 = (comfortC + 3.5 + rise).FromDegreeCelsius(),
+                Item3 = acceptability80High.FromDegreeCelsius(),
                 Item4 = (comfortC - 2.5).FromDegreeCelsius(),
-                Item5 = (comfortC + 2.5 + rise).FromDegreeCelsius(),
+                Item5 = acceptability90High.FromDegreeCelsius(),
                 Item6 = withinLimits
             };
         }
 
         private static double AdaptiveUpperRise(double airSpeed)
         {
-            if (airSpeed <= 0.3)
+            if (airSpeed < 0.6)
                 return 0d;
-            if (airSpeed >= 1.2)
-                return 2.2;
-            if (airSpeed <= 0.6)
-                return (airSpeed - 0.3) / 0.3 * 1.2;
-            if (airSpeed <= 0.9)
-                return 1.2 + (airSpeed - 0.6) / 0.3 * 0.6;
-            return 1.8 + (airSpeed - 0.9) / 0.3 * 0.4;
+            if (airSpeed < 0.9)
+                return 1.2;
+            if (airSpeed < 1.2)
+                return 1.8;
+            return 2.2;
         }
     }
 }

@@ -30,7 +30,8 @@ namespace BH.Engine.Psychrometrics
 {
     public static partial class Compute
     {
-        [Description("Calculates the low and high predicted mean vote and predicted percentage of dissatisfied to ISO 7730 across a range of metabolic rate and clothing insulation at fixed room conditions. The range is sampled at its ends and its midpoint.")]
+        [Description("Calculates the low and high predicted mean vote and predicted percentage of dissatisfied to ISO 7730 across a range of metabolic rate and clothing insulation at fixed room conditions. \n" +
+            "The votes are sampled at the ends and the midpoint of the range. The lowest percentage of dissatisfied is taken at the sampled vote closest to neutral, which is zero when the votes cross neutral.")]
         [Input("airTemperature", "Air temperature.", typeof(Temperature))]
         [Input("meanRadiantTemperature", "Mean radiant temperature.", typeof(Temperature))]
         [Input("relativeAirSpeed", "Relative air speed.", typeof(Velocity))]
@@ -41,15 +42,15 @@ namespace BH.Engine.Psychrometrics
         [Input("clothingInsulationHigh", "High clothing insulation (clo).")]
         [MultiOutput(0, "predictedMeanVoteLow", "Lowest predicted mean vote in the sample.")]
         [MultiOutput(1, "predictedMeanVoteHigh", "Highest predicted mean vote in the sample.")]
-        [MultiOutput(2, "predictedPercentageDissatisfiedLow", "Lowest predicted percentage of dissatisfied in the sample (%).")]
-        [MultiOutput(3, "predictedPercentageDissatisfiedHigh", "Highest predicted percentage of dissatisfied in the sample (%).")]
+        [MultiOutput(2, "predictedPercentageDissatisfiedLow", "Lowest predicted percentage of dissatisfied across the range (%).")]
+        [MultiOutput(3, "predictedPercentageDissatisfiedHigh", "Highest predicted percentage of dissatisfied across the range (%).")]
         [MultiOutput(4, "withinApplicabilityLimits", "True when every solved sample sits inside the ISO 7730 applicability limits.")]
         public static Output<double, double, double, double, bool> PredictedMeanVoteRange(double airTemperature, double meanRadiantTemperature, double relativeAirSpeed, double relativeHumidity, double metabolicRateLow, double metabolicRateHigh, double clothingInsulationLow, double clothingInsulationHigh)
         {
             WarnIfNotKelvin(airTemperature, meanRadiantTemperature);
-            if (relativeAirSpeed < 0 || relativeHumidity < 0)
+            if (relativeAirSpeed < 0 || relativeHumidity < 0 || metabolicRateLow <= 0 || metabolicRateHigh <= 0 || clothingInsulationLow < 0 || clothingInsulationHigh < 0)
             {
-                Base.Compute.RecordError("Relative air speed and relative humidity must be zero or positive.");
+                Base.Compute.RecordError("Metabolic rate must be greater than zero. Relative air speed, clothing insulation and relative humidity must be zero or positive.");
                 return UnsolvedMeanVoteRange();
             }
 
@@ -60,8 +61,6 @@ namespace BH.Engine.Psychrometrics
             int total = 0;
             double pmvLow = 0;
             double pmvHigh = 0;
-            double ppdLow = 0;
-            double ppdHigh = 0;
             bool withinLimits = true;
             for (int m = 0; m < metabolic.Length; m++)
             {
@@ -74,8 +73,6 @@ namespace BH.Engine.Psychrometrics
                     {
                         pmvLow = sample.PredictedMeanVote;
                         pmvHigh = sample.PredictedMeanVote;
-                        ppdLow = sample.PredictedPercentageDissatisfied;
-                        ppdHigh = sample.PredictedPercentageDissatisfied;
                     }
                     else
                     {
@@ -83,10 +80,6 @@ namespace BH.Engine.Psychrometrics
                             pmvLow = sample.PredictedMeanVote;
                         if (sample.PredictedMeanVote > pmvHigh)
                             pmvHigh = sample.PredictedMeanVote;
-                        if (sample.PredictedPercentageDissatisfied < ppdLow)
-                            ppdLow = sample.PredictedPercentageDissatisfied;
-                        if (sample.PredictedPercentageDissatisfied > ppdHigh)
-                            ppdHigh = sample.PredictedPercentageDissatisfied;
                     }
 
                     total++;
@@ -103,6 +96,17 @@ namespace BH.Engine.Psychrometrics
 
             if (!withinLimits)
                 Base.Compute.RecordWarning("Outside the ISO 7730 applicability limits. The predicted mean vote is less reliable for these inputs.");
+
+            double neutralVote = 0d;
+            if (pmvLow > 0d)
+                neutralVote = pmvLow;
+            else if (pmvHigh < 0d)
+                neutralVote = pmvHigh;
+
+            double ppdLow = PredictedPercentageDissatisfied(neutralVote);
+            double ppdAtLowVote = PredictedPercentageDissatisfied(pmvLow);
+            double ppdAtHighVote = PredictedPercentageDissatisfied(pmvHigh);
+            double ppdHigh = ppdAtLowVote > ppdAtHighVote ? ppdAtLowVote : ppdAtHighVote;
 
             return new Output<double, double, double, double, bool>
             {

@@ -32,7 +32,8 @@ namespace BH.Engine.Psychrometrics
 {
     public static partial class Compute
     {
-        [Description("Calculates the operative-temperature and humidity-ratio outline of the ISO 7730 comfort zone, where predicted mean vote is from -0.5 to 0.5, for a range of metabolic rate and clothing insulation. Operative temperature stands in for both air temperature and mean radiant temperature.")]
+        [Description("Calculates the operative-temperature and humidity-ratio outline of the ISO 7730 comfort zone, where predicted mean vote is from -0.5 to 0.5, for a range of metabolic rate and clothing insulation. \n" +
+            "Operative temperature stands in for both air temperature and mean radiant temperature. The outline is scanned from 14 °C to 36 °C.")]
         [Input("relativeAirSpeed", "Relative air speed.", typeof(Velocity))]
         [Input("metabolicRateLow", "Low metabolic rate (met).")]
         [Input("metabolicRateHigh", "High metabolic rate (met).")]
@@ -42,9 +43,9 @@ namespace BH.Engine.Psychrometrics
         [Output("comfortZone", "Comfort-zone bands. Each band is operative temperature, low humidity ratio and high humidity ratio.")]
         public static List<Output<List<double>, List<double>, List<double>>> PredictedMeanVoteComfortZone(double relativeAirSpeed, double metabolicRateLow, double metabolicRateHigh, double clothingInsulationLow, double clothingInsulationHigh, double pressure = 101325)
         {
-            if (relativeAirSpeed < 0 || pressure <= 0)
+            if (relativeAirSpeed < 0 || pressure <= 0 || metabolicRateLow <= 0 || metabolicRateHigh <= 0 || clothingInsulationLow < 0 || clothingInsulationHigh < 0)
             {
-                Base.Compute.RecordError("Relative air speed must be zero or positive, and air pressure must be greater than zero.");
+                Base.Compute.RecordError("Metabolic rate must be greater than zero. Relative air speed and clothing insulation must be zero or positive, and air pressure must be greater than zero.");
                 return new List<Output<List<double>, List<double>, List<double>>>();
             }
 
@@ -54,6 +55,7 @@ namespace BH.Engine.Psychrometrics
             List<List<double>> openLow = new List<List<double>>();
             List<List<double>> openHigh = new List<List<double>>();
             List<Output<List<double>, List<double>, List<double>>> finished = new List<Output<List<double>, List<double>, List<double>>>();
+            bool clipped = false;
             for (int i = 0; i <= 44; i++)
             {
                 double temperature = 14d + i * 0.5;
@@ -119,6 +121,8 @@ namespace BH.Engine.Psychrometrics
 
                     if (best < 0)
                     {
+                        if (ComfortZoneTouchesScanLimit(openTemperature[run]))
+                            clipped = true;
                         finished.Add(ComfortZoneBand(openTemperature[run], openLow[run], openHigh[run]));
                         continue;
                     }
@@ -153,8 +157,24 @@ namespace BH.Engine.Psychrometrics
             }
 
             for (int run = 0; run < openTemperature.Count; run++)
+            {
+                if (ComfortZoneTouchesScanLimit(openTemperature[run]))
+                    clipped = true;
                 finished.Add(ComfortZoneBand(openTemperature[run], openLow[run], openHigh[run]));
+            }
+
+            if (clipped)
+                Base.Compute.RecordWarning("The comfort zone outline is limited to operative temperatures from 14 °C to 36 °C. The zone may continue outside that range.");
+
             return finished;
+        }
+
+        private static bool ComfortZoneTouchesScanLimit(List<double> temperatureC)
+        {
+            if (temperatureC.Count == 0)
+                return false;
+
+            return temperatureC[0] <= 14d || temperatureC[temperatureC.Count - 1] >= 36d;
         }
 
         private static bool ComfortZoneContains(double temperatureC, double relativeHumidity, double relativeAirSpeed, double[] metabolicRate, double[] clothingInsulation, double pressure, out double gramsPerKilogram)
